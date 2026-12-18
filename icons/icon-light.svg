@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Scrollog">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F6F7F9"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#tile)"/>
+  <rect x="1" y="1" width="510" height="510" rx="111" fill="none" stroke="#DFE4EA" stroke-width="2"/>
+  <rect x="98" y="98" width="316" height="316" rx="62" fill="none" stroke="#0B8F78" stroke-width="44"/>
+  <rect x="196" y="196" width="120" height="120" rx="28" fill="#0B8F78"/>
+</svg>

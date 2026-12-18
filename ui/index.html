@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>回卷 · Scrollog</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="tb-logo" data-tauri-drag-region><svg class="tb-mark" viewBox="0 0 512 512" aria-hidden="true"><rect x="98" y="98" width="316" height="316" rx="62" fill="none" stroke="currentColor" stroke-width="44"/><rect x="196" y="196" width="120" height="120" rx="28" fill="currentColor"/></svg><span data-tauri-drag-region>回卷</span></div>
+    <span class="tb-path" data-tauri-drag-region>scrollog ▸ <b id="tbView" data-tauri-drag-region>sources</b></span>
+    <div class="tb-spacer" data-tauri-drag-region></div>
+    <button type="button" class="tb-btn" data-act="tray" id="tbTray" title="托盘小窗 (t)">tray</button>
+    <button type="button" class="tb-btn" data-act="theme" id="tbTheme" title="切换主题 (d)">theme</button>
+    <div class="win">
+      <button type="button" data-act="win" data-win="min" title="最小化" aria-label="最小化">_</button>
+      <button type="button" data-act="win" data-win="max" title="最大化" aria-label="最大化">□</button>
+      <button type="button" data-act="win" data-win="close" class="close" title="关闭" aria-label="关闭">×</button>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="sidebar">
+      <div class="sec-label">NAV</div>
+      <nav class="nav" id="nav"></nav>
+      <div class="log">
+        <div class="sec-label">SYNC LOG</div>
+        <div class="log-lines" id="logLines"></div>
+      </div>
+      <div class="side-foot">
+        <button type="button" class="btn primary" data-act="sync" id="sideSync">[ 立即同步 ]</button>
+      </div>
+    </aside>
+    <main class="main" id="main">
+      <section class="view" id="viewSources"></section>
+      <section class="view" id="viewSearch" hidden></section>
+      <section class="view" id="viewReader" hidden></section>
+      <section class="view" id="viewSettings" hidden></section>
+      <section class="view" id="viewConnect" hidden></section>
+    </main>
+  </div>
+  <footer class="statusbar" id="statusbar"></footer>
+</div>
+<div class="tray" id="tray" role="dialog" aria-label="托盘小窗" aria-hidden="true"></div>
+<div class="onboard" id="onboard" role="dialog" aria-modal="true" aria-label="选择要读取的 Agent" hidden></div>
+<div class="help" id="help" role="dialog" aria-modal="true" aria-label="快捷键" hidden></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
