@@ -115,6 +115,14 @@ function effectiveTheme(){ return state.theme === 'system' ? (mq.matches ? 'dark
 function applyTheme(){
   document.documentElement.dataset.theme = effectiveTheme();
   localStorage.setItem('scrollog-theme', state.theme);
+  try { invoke('set_window_theme', { theme: effectiveTheme() }).then(syncWindowMaterial).catch(function(){}); } catch(e){}
+}
+function syncWindowMaterial(){
+  try {
+    invoke('window_material').then(function(m){
+      document.documentElement.dataset.material = m === 'mica' ? 'mica' : 'solid';
+    }).catch(function(){ document.documentElement.dataset.material = 'solid'; });
+  } catch(e){ document.documentElement.dataset.material = 'solid'; }
 }
 function onSystemTheme(){
   if(state.theme !== 'system') return;
@@ -301,6 +309,7 @@ function switchView(view, focusSearch){
       loadConnectData();
     }
   }
+  syncScrollEdge();
 }
 
 /* ============ 10. 来源视图 ============ */
@@ -865,10 +874,16 @@ function syncTurnSpy(){
   }
 }
 var spyRaf = 0;
+function syncScrollEdge(){
+  var main = $('#main');
+  if(!main) return;
+  main.classList.toggle('edge-top', main.scrollTop > 10);
+}
 function onMainScroll(){
   if(spyRaf) return;
   spyRaf = requestAnimationFrame(function(){
     spyRaf = 0;
+    syncScrollEdge();
     if(state.view === 'search' && state.search.reading && state.search.detail) syncTurnSpy();
   });
 }
@@ -1081,7 +1096,7 @@ function renderSettings(){
     panel('# 外观', cfgRow('theme', '跟随系统，或固定为浅色 / 深色', segHtml('theme', THEMES, state.theme))) +
     panel('# 后台',
       cfgRow('autostart', '登录系统后自动启动回卷并同步记忆', chk('autostart', cfg.autostart)) +
-      cfgRow('close_to_tray', '点击关闭按钮时销毁窗口、只保留托盘图标', chk('closeToTray', cfg.closeToTray)) +
+      cfgRow('close_to_tray', '点击最小化 / 关闭按钮时隐藏窗口、只保留托盘图标（再次打开即时显示；常驻内存高于销毁模式）', chk('closeToTray', cfg.closeToTray)) +
       cfgRow('sync.interval', intervalDesc,
         '<div class="select-wrap"><select class="select" id="intervalSel" aria-label="自动同步间隔">' + intervals.map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === curIv ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><span class="caret">▾</span></div>')) +
     panel('# 语义检索',
@@ -1687,7 +1702,8 @@ document.addEventListener('click', function(e){
       var w = currentWindow();
       if(!w){ toast('当前不在桌面窗口中'); break; }
       var kind = el.dataset.win;
-      var pr = kind === 'min' ? w.minimize() : kind === 'max' ? w.toggleMaximize() : w.close();
+      var toTray = !state.config || state.config.closeToTray !== false;
+      var pr = kind === 'min' ? (toTray ? w.hide() : w.minimize()) : kind === 'max' ? w.toggleMaximize() : w.close();
       Promise.resolve(pr).catch(function(err){ toast('窗口操作失败：' + shortErr(err), 'warn'); });
       break;
     }
@@ -1919,6 +1935,7 @@ function renderHelp(){
 }
 function init(){
   applyTheme();
+  syncWindowMaterial();
   renderNav();
   renderLog();
   renderSideSync();
@@ -1929,6 +1946,7 @@ function init(){
   renderSettings();
   var mainEl = $('#main');
   if(mainEl) mainEl.addEventListener('scroll', onMainScroll, { passive: true });
+  syncScrollEdge();
   bindBackendEvents();
   if(splitMq && splitMq.addEventListener){
     splitMq.addEventListener('change', function(){

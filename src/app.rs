@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
@@ -55,27 +55,106 @@ fn fmt_ms(ms: i64) -> String {
 // Window / tray
 // ---------------------------------------------------------------------------
 
+static UI_LIGHT: AtomicBool = AtomicBool::new(false);
+/// 0 = solid, 1 = Mica. Acrylic 没有实现，Win10 上直接回退纯色。
+static MATERIAL: AtomicU8 = AtomicU8::new(0);
+
+/// Window / WebView2 default background color. Matches the theme background so
+/// restoring a minimized window or recreating the window never flashes white.
+/// With Mica on, the WebView must stay transparent so the DWM backdrop shows.
+fn window_bg_color() -> tauri::window::Color {
+    if MATERIAL.load(Ordering::SeqCst) == 1 {
+        tauri::window::Color(0, 0, 0, 0)
+    } else if UI_LIGHT.load(Ordering::SeqCst) {
+        tauri::window::Color(245, 245, 247, 255)
+    } else {
+        tauri::window::Color(14, 16, 19, 255)
+    }
+}
+
+/// Apply the Windows 11 Mica backdrop (DWMWA_SYSTEMBACKDROP_TYPE = MAINWINDOW).
+/// Returns 1 on success; on Win10 or any DWM error returns 0 so the caller can
+/// fall back to an opaque themed background.
+#[cfg(target_os = "windows")]
+fn apply_window_material(win: &tauri::WebviewWindow) -> u8 {
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+    const DWMSBT_MAINWINDOW: i32 = 2;
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            attr: u32,
+            pv: *const std::ffi::c_void,
+            cb: u32,
+        ) -> i32;
+    }
+    let Ok(hwnd) = win.hwnd() else { return 0 };
+    let dark = !UI_LIGHT.load(Ordering::SeqCst);
+    unsafe {
+        let dark_val: i32 = if dark { 1 } else { 0 };
+        let _ = DwmSetWindowAttribute(
+            hwnd.0 as isize,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &dark_val as *const _ as *const _,
+            4,
+        );
+        let backdrop: i32 = DWMSBT_MAINWINDOW;
+        let hr = DwmSetWindowAttribute(
+            hwnd.0 as isize,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            &backdrop as *const _ as *const _,
+            4,
+        );
+        if hr == 0 { 1 } else { 0 }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply_window_material(_win: &tauri::WebviewWindow) -> u8 {
+    0
+}
+
 fn build_main_window(app: &AppHandle) -> std::result::Result<(), String> {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
+        let _ = w.set_background_color(Some(window_bg_color()));
         let _ = w.unminimize();
+        let _ = w.show();
         let _ = w.set_focus();
         return Ok(());
     }
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/256x256.png"))
         .map_err(|e| e.to_string())?;
-    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    #[allow(unused_mut)]
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("回卷 · Scrollog")
         .inner_size(1280.0, 840.0)
         .min_inner_size(1100.0, 680.0)
         .decorations(false)
         .shadow(true)
+        .background_color(if cfg!(windows) {
+            tauri::window::Color(0, 0, 0, 0)
+        } else {
+            window_bg_color()
+        })
         .center();
+    // 透明窗口 + 紧接其后套 Mica；保持默认可见，避免 visible(false) 在部分机器上
+    // 让建窗阶段的 show() 被吞掉、启动后窗口不出现。
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.transparent(true);
+    }
     let win = builder
         .icon(icon)
         .map_err(|e| e.to_string())?
         .build()
         .map_err(|e| e.to_string())?;
+    let material = apply_window_material(&win);
+    MATERIAL.store(material, Ordering::SeqCst);
+    if material == 0 {
+        let _ = win.set_background_color(Some(window_bg_color()));
+    }
+    let _ = win.show();
     let _ = win.set_focus();
     Ok(())
 }
@@ -680,6 +759,32 @@ fn show_main_window(app: AppHandle) -> std::result::Result<(), String> {
 }
 
 #[tauri::command]
+fn set_window_theme(app: AppHandle, theme: String) -> std::result::Result<(), String> {
+    let light = theme == "light";
+    UI_LIGHT.store(light, Ordering::SeqCst);
+    let mut cfg = config::load_config();
+    let want = if light { "light" } else { "dark" };
+    if cfg.theme.as_deref() != Some(want) {
+        cfg.theme = Some(want.to_string());
+        let _ = config::save_config(&cfg);
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let material = apply_window_material(&w);
+        MATERIAL.store(material, Ordering::SeqCst);
+        let _ = w.set_background_color(Some(window_bg_color()));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn window_material() -> String {
+    match MATERIAL.load(Ordering::SeqCst) {
+        1 => "mica".into(),
+        _ => "solid".into(),
+    }
+}
+
+#[tauri::command]
 fn quit_app(app: AppHandle, state: State<'_, AppState>) {
     state.quitting.store(true, Ordering::SeqCst);
     app.exit(0);
@@ -691,6 +796,10 @@ fn quit_app(app: AppHandle, state: State<'_, AppState>) {
 
 pub fn run_gui(db_path: PathBuf) -> Result<()> {
     let _ = crate::db::open_db(&db_path)?;
+    UI_LIGHT.store(
+        config::load_config().theme.as_deref() == Some("light"),
+        Ordering::SeqCst,
+    );
     let state = AppState::new(db_path);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -720,6 +829,8 @@ pub fn run_gui(db_path: PathBuf) -> Result<()> {
             mcp_connect,
             mcp_disconnect,
             show_main_window,
+            set_window_theme,
+            window_material,
             quit_app
         ])
         .setup(|app| {
@@ -739,7 +850,9 @@ pub fn run_gui(db_path: PathBuf) -> Result<()> {
                 let cfg = config::load_config();
                 if cfg.close_to_tray {
                     api.prevent_close();
-                    let _ = window.destroy();
+                    // Keep the WebView alive so reopening from the tray is instant;
+                    // hiding trades tray memory for zero rebuild latency.
+                    let _ = window.hide();
                 } else {
                     st.quitting.store(true, Ordering::SeqCst);
                     app.exit(0);

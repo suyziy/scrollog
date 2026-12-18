@@ -114,6 +114,9 @@ pub struct AppConfig {
     /// Agent ids the user chose to read. None = not chosen yet (first run);
     /// Some([]) = explicitly chose to read none.
     pub selected_sources: Option<Vec<String>>,
+    /// Last effective UI theme ("light" / "dark"), used to paint the window
+    /// background before the frontend loads.
+    pub theme: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -125,6 +128,7 @@ impl Default for AppConfig {
             autostart: false,
             default_sort: "relevance".to_string(),
             selected_sources: None,
+            theme: None,
         }
     }
 }
